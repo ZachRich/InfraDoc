@@ -1,0 +1,84 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: infradoc-postgres
+    environment:
+      POSTGRES_DB: infradoc
+      POSTGRES_USER: infradoc
+      POSTGRES_PASSWORD: infradoc_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - infradoc-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infradoc"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: infradoc-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - infradoc-network
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  infradoc:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: infradoc-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      PORT: "8080"
+      DB_URL: "postgres://infradoc:infradoc_pass@postgres:5432/infradoc"
+      REDIS_URL: "redis:6379"
+      LOG_LEVEL: "info"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ../example:/workspace:ro
+      - ../docs:/app/docs
+      - ../diagrams:/app/diagrams
+    networks:
+      - infradoc-network
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:alpine
+    container_name: infradoc-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../web:/usr/share/nginx/html:ro
+    depends_on:
+      - infradoc
+    networks:
+      - infradoc-network
+    restart: unless-stopped
+
+networks:
+  infradoc-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
